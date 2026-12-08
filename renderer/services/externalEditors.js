@@ -1,5 +1,10 @@
 import { modal, button, showError } from '../components/dialog.js';
 
+const editable = tab => tab && !tab.readOnly && !tab.runOutput;
+const describeTab = ({ host, currentPath, initialPath, treeRootPath, manualTitle, configurationId }) => ({
+  host, currentPath, initialPath, treeRootPath, manualTitle, configurationId
+});
+
 export function createExternalEditors(state, persistence) {
   async function request(channel, payload) {
     const result = await state.api.invoke(`external-editors:${channel}`, payload);
@@ -80,25 +85,26 @@ export function createExternalEditors(state, persistence) {
 
   async function openGroup(groupId) {
     try {
-      if (await persistence.persistTabs() === false) throw new Error('The current project could not be saved. Try again before opening it in an editor.');
       const group = state.appState.tabGroups.find(item => item.id === groupId);
       if (!group) throw new Error('This group is no longer open.');
-      let preferred = group.externalEditor?.preferredEditorId || '';
-      if (group.savedGroupId) {
-        const saved = (await state.api.invoke('groups:list')).find(item => item.id === group.savedGroupId);
+      const { name, savedGroupId, externalEditor, configurationIds } = group;
+      const tabs = [...state.tabs.values()].filter(tab => tab.groupId === groupId && editable(tab)).map(describeTab);
+      const liveGroup = { name, savedGroupId, externalEditor, configurationIds, tabs };
+      let preferred = externalEditor?.preferredEditorId || '';
+      if (savedGroupId) {
+        const saved = (await state.api.invoke('groups:list')).find(item => item.id === savedGroupId);
         preferred = saved?.externalEditor?.preferredEditorId || preferred;
       }
-      await open({ projectId: groupId }, group.name, preferred);
+      await open({ projectId: groupId, liveGroup }, name, preferred);
     } catch (error) { showError(error); }
   }
-  async function openTerminal(tabId) {
+  async function openTerminal(tabId, editorId = '') {
     try {
-      if (await persistence.persistTabs() === false) throw new Error('The terminal location could not be saved. Try again.');
       const tab = state.tabs.get(tabId);
-      if (!tab || tab.readOnly || tab.runOutput || !tab.currentPath) throw new Error('This terminal has no editable current folder.');
-      const { defaultEditorId } = await request('list');
-      if (!defaultEditorId) return open({ tabId }, tab.manualTitle || 'terminal folder');
-      const result = await request('open', { tabId });
+      if (!editable(tab) || !tab.currentPath || !tab.host) throw new Error('This terminal has no editable current folder.');
+      const source = { tabId, liveTab: describeTab(tab) };
+      if (!editorId && !(await request('list')).defaultEditorId) return open(source, tab.manualTitle || 'terminal folder');
+      const result = await request('open', { ...source, editorId });
       persistence.setStatus(`Sent current folder to ${result.editorName}`);
     } catch (error) { showError(error); }
   }

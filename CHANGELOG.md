@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.30 — 2026-12-08
+
+- Choose the default Git app in **Settings → Git**. The Git icon opens Git in MarinaShell, Islet, or GitHub Desktop. Right-click to choose an app for the current repository without changing the default.
+- Detect GitHub Desktop automatically on macOS and Windows, or browse to a custom installation. GitHub Desktop opens the local repository. Select a file there to view its diff.
+- Open a Git comparison in Islet on macOS, including a selected changed file and its comparison scope. This requires a version of Islet with Git diff support.
+- Terminal editor launches use the current folder and work with session restore disabled. Project editor launches retain the saved project folders, and an ambiguous Python interpreter match can be skipped so the workspace can open in Islet.
+
 ## v0.2.29 — 2026-11-12
 
 - Git Diff and Pull Requests follow the selected terminal's repository when switching project groups or terminal tabs.

@@ -1,5 +1,6 @@
-# MarinaShell v0.2.29
+# MarinaShell v0.2.30
 
-- **Git follows the active terminal.** Diff and Pull Requests switch to the selected terminal's repository as you move between projects and tabs.
-- **Reopen a project terminal.** Choose **Reopen terminal…** from the project menu to start a fresh shell in a closed or killed terminal's configured directory. If the last terminal was closed, click the project icon to open the picker.
-- **Edit files from terminal output.** Right-click a filename and choose **Open in Terminal** to open it in MarinaShell's CodeMirror editor. **Open in External Editor** opens the terminal's current folder in your configured external editor.
+- **Choose your Git app.** Set MarinaShell, Islet, or GitHub Desktop as the default in **Settings → Git**. Right-click the Git icon, a terminal, or a changed file to choose an app for that repository without changing the default.
+- **Detect GitHub Desktop automatically.** Enable it in Git settings on macOS or Windows, or use **Browse…** to select a custom installation. GitHub Desktop opens the local repository. Select a file there to view its diff.
+- **Review selected Git diffs in Islet.** On macOS, MarinaShell passes the selected file and comparison scope to an updated Islet installation with Git diff support.
+- **Open the right folder in your editor.** Terminal launches follow the current folder with session restore disabled. Project launches use the saved project folders. If multiple Python environments match a folder, you can open the Islet workspace without choosing one first.

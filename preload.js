@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   getState: () => ipcRenderer.invoke('app:get-state'),
   updateState: (patch) => ipcRenderer.invoke('app:update-state', patch),
   getSettings: () => ipcRenderer.invoke('settings:get'),
+  onGitOpenPreferences: handler => ipcRenderer.on('git:open-preferences', (_event, settings) => handler(settings)),
   onExternalEditorSettings: handler => ipcRenderer.on('external-editors:show-settings', () => handler()),
   onExternalEditorsChanged: handler => ipcRenderer.on('external-editors:settings-changed', (_event, value) => handler(value)),
   onEditorPreferencesChanged: handler => {

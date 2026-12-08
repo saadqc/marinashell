@@ -4,6 +4,7 @@
   const panels = [...document.querySelectorAll('main > section[id]')];
   const nav = document.querySelector('.preferences-nav');
   nav.setAttribute('role', 'tablist');
+  let gitDesktopReady = false;
   function activateTab(hash = location.hash) {
     const active = tabs.find(tab => tab.hash === hash) || tabs[0];
     for (const tab of tabs) {
@@ -21,6 +22,7 @@
     }
     document.getElementById('settings-status').hidden = active.hash === '#preferences-mcp';
     document.querySelector('main').scrollTop = 0;
+    if (gitDesktopReady && active.hash === '#preferences-git') detectGitHubDesktop();
   }
   for (const [index, tab] of tabs.entries()) {
     tab.addEventListener('click', event => {
@@ -57,6 +59,14 @@
   });
   const statusEl = document.getElementById('settings-status');
   const mcpConfigExpiry = document.getElementById('mcp-config-expiry');
+  const settingsPlatform = navigator.platform.toLowerCase();
+  const windows = settingsPlatform.startsWith('win');
+  const gitDefaultTarget = document.getElementById('git-default-target');
+  const githubDesktopEnabled = document.getElementById('github-desktop-enabled');
+  const githubDesktopPath = document.getElementById('github-desktop-path');
+  const githubDesktopStatus = document.getElementById('github-desktop-status');
+  const githubDesktopReset = document.getElementById('github-desktop-reset');
+  const githubDesktopDetect = document.getElementById('github-desktop-detect');
   const githubCliPaths = document.getElementById('github-cli-paths');
   const editorMode = document.getElementById('editor-mode');
   const editorCommand = document.getElementById('editor-command');
@@ -158,6 +168,47 @@
     }, 300);
   }
 
+  let desktopDetection = 0;
+  async function detectGitHubDesktop() {
+    const ticket = ++desktopDetection;
+    const override = githubDesktopPath.value.trim();
+    githubDesktopDetect.disabled = true;
+    githubDesktopStatus.textContent = 'Checking for GitHub Desktop…';
+    try {
+      const { detected, configured } = await api.invoke('git-desktop:detect', override);
+      if (ticket !== desktopDetection) return;
+      const detectedStatus = detected ? `Detected ${detected}` : 'GitHub Desktop was not detected.';
+      githubDesktopReset.hidden = !override || !detected;
+      githubDesktopStatus.textContent = override
+        ? `${configured ? `Using custom location ${configured}` : 'The custom location is unavailable.'} · ${detectedStatus}`
+        : detectedStatus;
+    } catch {
+      if (ticket === desktopDetection) githubDesktopStatus.textContent = 'Unable to check GitHub Desktop.';
+    } finally {
+      if (ticket === desktopDetection) githubDesktopDetect.disabled = false;
+    }
+  }
+
+  function saveGitHubDesktopPath() {
+    const value = githubDesktopPath.value.trim();
+    const valid = windows ? /^(?:[a-z]:[\\/]|\\\\).+\.exe$/i.test(value) : value.startsWith('/');
+    if (value && !valid) {
+      setStatus(windows ? 'Use an absolute GitHub Desktop .exe path.' : 'Use an absolute path for GitHub Desktop.', true);
+      return;
+    }
+    writeValue(['git', 'desktop', 'path'], 'string', value);
+    scheduleSave();
+    detectGitHubDesktop();
+  }
+
+  function renderGitDefault() {
+    gitDefaultTarget.querySelector('[value="github-desktop"]').disabled = !gitDesktopReady || !githubDesktopEnabled.checked;
+    gitDefaultTarget.querySelector('[value="islet"]').disabled = !settingsPlatform.includes('mac');
+    const configured = readValue(['git', 'open', 'defaultTarget'], 'marinashell');
+    const option = [...gitDefaultTarget.options].find(item => item.value === configured);
+    gitDefaultTarget.value = option && !option.disabled ? configured : 'marinashell';
+  }
+
   function bindInputs() {
     editorMode.addEventListener('change', () => {
       writeValue(['editor', 'open', 'mode'], 'string', editorMode.value);
@@ -242,6 +293,33 @@
     mcpConfigExpiry.addEventListener('change', () => {
       writeValue(['runs', 'configurations', 'mcpExpiryMs'], 'number', Number(mcpConfigExpiry.value));
       scheduleSave();
+    });
+    gitDefaultTarget.addEventListener('change', () => {
+      writeValue(['git', 'open', 'defaultTarget'], 'string', gitDefaultTarget.value);
+      scheduleSave();
+    });
+    githubDesktopEnabled.addEventListener('change', () => {
+      writeValue(['git', 'desktop', 'enabled'], 'boolean', githubDesktopEnabled.checked);
+      if (!githubDesktopEnabled.checked && gitDefaultTarget.value === 'github-desktop') {
+        writeValue(['git', 'open', 'defaultTarget'], 'string', 'marinashell');
+      }
+      renderGitDefault();
+      scheduleSave();
+    });
+    githubDesktopPath.addEventListener('change', saveGitHubDesktopPath);
+    githubDesktopDetect.addEventListener('click', detectGitHubDesktop);
+    githubDesktopReset.addEventListener('click', () => {
+      githubDesktopPath.value = '';
+      saveGitHubDesktopPath();
+    });
+    document.getElementById('github-desktop-browse').addEventListener('click', async () => {
+      try {
+        const selected = await api.invoke('git-desktop:browse');
+        if (selected) {
+          githubDesktopPath.value = selected;
+          saveGitHubDesktopPath();
+        }
+      } catch { setStatus('Unable to choose a GitHub Desktop location.', true); }
     });
     githubCliPaths.addEventListener('change', () => {
       try {
@@ -494,6 +572,13 @@
       localShellArgs.value = readValue(['shell', 'local', 'args'], '');
       localShellPathPrepend.value = readValue(['shell', 'local', 'pathPrepend'], '');
       mcpConfigExpiry.value = String(readValue(['runs', 'configurations', 'mcpExpiryMs'], 3600000));
+      gitDesktopReady = windows || settingsPlatform.includes('mac');
+      document.getElementById('github-desktop-settings').hidden = !gitDesktopReady;
+      githubDesktopPath.placeholder = windows ? 'C:\\Users\\you\\AppData\\Local\\GitHubDesktop\\GitHubDesktop.exe' : '/Applications/GitHub Desktop.app';
+      githubDesktopEnabled.checked = readValue(['git', 'desktop', 'enabled'], false) === true;
+      githubDesktopPath.value = readValue(['git', 'desktop', 'path'], '');
+      renderGitDefault();
+      if (gitDesktopReady && location.hash === '#preferences-git') detectGitHubDesktop();
       githubCliPaths.value = JSON.stringify(readValue(['git', 'github', 'paths'], {}), null, 2);
       localShellMacPaths.checked = Boolean(readValue(['shell', 'local', 'injectMacPaths'], true));
       // Load docker RPC setting

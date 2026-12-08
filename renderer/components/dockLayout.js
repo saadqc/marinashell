@@ -505,7 +505,7 @@ export function createDockLayout({ rootEl, toolbarEl, sessionTabs, terminalStack
     label.textContent = viewInfo.title;
     btn.appendChild(label);
 
-    btn.addEventListener('click', () => {
+    const openDock = () => {
       const leafId = ensureLeafSelected();
       if (!leafId) return;
       const leaf = leaves.get(leafId);
@@ -515,7 +515,12 @@ export function createDockLayout({ rootEl, toolbarEl, sessionTabs, terminalStack
       if (existing) { setLeafActive(existing.id); return; }
       mountViewInLeaf(leafId, viewInfo.id);
       setLeafActive(leafId);
+    };
+    btn.addEventListener('click', () => {
+      if (viewInfo.onToolbarClick) viewInfo.onToolbarClick(openDock);
+      else openDock();
     });
+    if (viewInfo.onToolbarContextMenu) btn.addEventListener('contextmenu', viewInfo.onToolbarContextMenu);
 
     toolbarViewsEl.appendChild(btn);
     syncToolbarActiveState();
@@ -532,6 +537,8 @@ export function createDockLayout({ rootEl, toolbarEl, sessionTabs, terminalStack
       mount: info && typeof info.mount === 'function' ? info.mount : () => null,
       supports: info && Array.isArray(info.supports) ? info.supports : null,
       visible: typeof info?.visible === 'function' ? info.visible : null,
+      onToolbarClick: info?.onToolbarClick,
+      onToolbarContextMenu: info?.onToolbarContextMenu,
       requiresConnection: info && Object.prototype.hasOwnProperty.call(info, 'requiresConnection')
         ? Boolean(info.requiresConnection)
         : true

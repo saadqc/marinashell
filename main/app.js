@@ -299,6 +299,22 @@ app.whenReady().then(() => {
   require('./services/groupCleanup').registerGroupCleanup(ipcMain, () => mainWindow);
   require('./services/logViewer').registerLogViewer({ipcMain, BrowserWindow, sessionManager});
 
+  const githubDesktop = require('./services/gitDesktop').createGitDesktopDiscovery();
+  const trustedSettings = event => require('./services/externalEditors').trustedSender(event, [settingsWindow]);
+  ipcMain.handle('git-desktop:detect', (event, override) => {
+    if (!trustedSettings(event)) throw new Error('Open MarinaShell Settings to check GitHub Desktop.');
+    return githubDesktop.status(override);
+  });
+  ipcMain.handle('git-desktop:browse', async event => {
+    if (!trustedSettings(event)) throw new Error('Open MarinaShell Settings to choose GitHub Desktop.');
+    const selection = await dialog.showOpenDialog(settingsWindow, {
+      title: 'Choose GitHub Desktop',
+      properties: ['openFile'],
+      ...(process.platform === 'win32' ? { filters: [{ name: 'Applications', extensions: ['exe'] }] } : {})
+    });
+    return selection.canceled ? '' : selection.filePaths[0];
+  });
+
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:editor-preferences', (_event, patch = {}) => {
     const values = {};
@@ -319,6 +335,7 @@ app.whenReady().then(() => {
       return settings;
     }
     const beforePreferences = JSON.stringify(settings.editor?.preferences);
+    const beforeGit = settings.git;
     const readDisabled = (value) => {
       const node = value && value.plugins && value.plugins.disabled ? value.plugins.disabled.list : null;
       const arr = node && typeof node === 'object' && Array.isArray(node.value) ? node.value : [];
@@ -329,6 +346,10 @@ app.whenReady().then(() => {
     const beforeDisabled = readDisabled(settings);
     settings = saveSettings(patch);
     if (beforePreferences !== JSON.stringify(settings.editor?.preferences)) for (const w of BrowserWindow.getAllWindows()) w.webContents.send('editor:preferences-changed', settings.editor.preferences);
+    if (beforeGit?.open?.defaultTarget?.value !== settings.git?.open?.defaultTarget?.value
+      || beforeGit?.desktop?.enabled?.value !== settings.git?.desktop?.enabled?.value) {
+      mainWindow?.webContents.send('git:open-preferences', settings.git);
+    }
     const afterDisabled = readDisabled(settings);
     if (beforeDisabled.join('|') !== afterDisabled.join('|') || beforeEnabled !== readEnabled(settings)) {
       try {

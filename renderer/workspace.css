@@ -181,6 +181,13 @@ kbd { font: 10px var(--font-ui); color: var(--text-subtle); white-space: nowrap;
 .context-menu { background: var(--surface-raised); border-color: var(--border-strong); border-radius: 7px; padding: 5px; box-shadow: 0 12px 40px #0006; }
 .context-menu button { font-size: 12px; }
 .context-menu button:hover { background: var(--surface-hover); }
+.context-menu .context-submenu-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.context-submenu-trigger::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
+.context-menu .context-submenu { z-index: 1001; }
+.session-tab-context-menu { width: min(196px, calc(100vw - 16px)); }
+.terminal-context-menu { width: min(170px, calc(100vw - 16px)); }
+:is(.git-open-with-menu, .context-submenu) { width: min(148px, calc(100vw - 16px)); }
+:is(.session-tab-context-menu, .terminal-context-menu, .git-open-with-menu, .context-submenu) button { overflow-wrap: anywhere; }
 #workspace #run-toolbar { padding: 5px 12px; gap: 6px; border-top: 1px solid var(--border); flex-wrap: wrap; }
 #workspace #run-toolbar select { min-width: 140px; max-width: 220px; padding: 5px 7px; font-size: 11px; background: var(--surface-sidebar); border-color: var(--border); }
 #workspace #run-toolbar > button:not(.icon-btn) { font-size: 11px; padding: 5px 7px; border: 0; background: transparent; color: var(--text-muted); }

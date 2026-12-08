@@ -118,6 +118,8 @@ const { DEFAULT_SETTINGS } = require('../main/constants');
     assert.equal(fs.readFileSync(echoed, 'utf8'), `$(touch ${sentinel})`);
     assert.equal(fs.existsSync(sentinel), false, 'Project paths cannot invoke shell substitution');
     await assert.rejects(launchProcess(process.execPath, ['-e', 'console.error("Fixture launch failure");process.exit(7)']), error => error.code === 'LAUNCH_FAILED' && /Fixture launch failure/.test(error.message));
+    await assert.rejects(launchProcess(process.execPath, ['-e', 'setTimeout(() => { console.error("Delayed launch failure"); process.exit(7); }, 1900)'], { waitForExitMs: 4000 }), error => error.code === 'LAUNCH_FAILED' && /Delayed launch failure/.test(error.message));
+    await assert.rejects(launchProcess(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { waitForExitMs: 100 }), error => error.code === 'LAUNCH_FAILED' && /did not acknowledge/.test(error.message));
     console.log('PASS: editor discovery, overrides, stable roots, JSONC preservation, conflict protection, SDK preservation, saved and live groups, launch coalescing, shell safety and launch errors');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

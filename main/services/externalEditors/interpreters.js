@@ -99,7 +99,7 @@ function createInterpreterHandoff({ getConfigurations = () => [], getDefaults = 
               ? await fs.realpath(interpreter) === await fs.realpath(resolved[0])
               : await query(host, `[ ${quote(interpreter)} -ef ${quote(resolved[0])} ] && printf same || true`) === 'same';
           }
-          if (!same) throw failure('INTERPRETER_CONFLICT', `More than one Python environment is configured for “${folder.name}”. Make its run configurations use the same interpreter before opening it in Islet.`);
+          if (!same) throw failure('INTERPRETER_CONFLICT', `More than one Python environment matches “${folder.name}”.`);
         }
         return resolved[0];
       } catch (error) {

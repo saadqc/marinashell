@@ -16,7 +16,11 @@ const DEFAULT_STATE = {
 };
 
 const DEFAULT_SETTINGS = {
-  git: { github: { paths: { type: 'object', value: {} } } },
+  git: {
+    open: { defaultTarget: { type: 'string', value: 'marinashell' } },
+    github: { paths: { type: 'object', value: {} } },
+    desktop: { enabled: { type: 'boolean', value: false }, path: { type: 'string', value: '' } }
+  },
   runs: { configurations: { mcpExpiryMs: { type: 'number', value: 3600000 } } },
   editor: {
     externalEditors: {

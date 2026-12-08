@@ -155,7 +155,6 @@ async function prepareWorkspace({ root, editor, project, folders, resolveInterpr
       } else if (resolveInterpreter) {
         const interpreter = await resolveInterpreter(folders.find(folder => hash(`${folder.hostId}\0${folder.path}`) === root.id));
         if (interpreter !== undefined) { root.interpreter = interpreter; generated[root.id] = interpreter; }
-        else if (prior !== undefined) { root.interpreter = ''; generated[root.id] = ''; }
         else delete generated[root.id];
       } else if (existing?.interpreter !== undefined) root.interpreter = existing.interpreter;
     }

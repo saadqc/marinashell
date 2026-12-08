@@ -1,7 +1,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
-const { EDITORS } = require('./registry');
+const { EDITORS, editorById } = require('./registry');
 
 async function readJson(file) { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; } }
 async function entries(directory) { try { return await fs.readdir(directory, { withFileTypes: true }); } catch { return []; } }
@@ -113,4 +113,10 @@ function createDiscovery({ platform = process.platform, home = os.homedir(), env
   }
   return { list, resolve: (editor, location) => resolveInstallation(editor, location, { platform }) };
 }
-module.exports = { createDiscovery, resolveInstallation };
+async function resolveConfiguredEditor(discovery, overrides, id) {
+  const item = (await discovery.list(overrides)).find(editor => editor.id === id);
+  const installation = item.path && await discovery.resolve(editorById(id), item.path);
+  return { item, installation };
+}
+
+module.exports = { createDiscovery, resolveInstallation, resolveConfiguredEditor };

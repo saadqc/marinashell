@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const assert = require('assert/strict');
 const { execFileSync } = require('child_process');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'marina-git-ui-'));
@@ -17,6 +17,25 @@ for (let i = 0; i < 25; i++) fs.writeFileSync(path.join(path.dirname(file), `Add
 os.homedir = () => root; process.env.HOME = root; app.setPath('userData', root);
 fs.mkdirSync(path.join(root, '.marinashell'));
 const gh = path.join(root, 'gh-fixture');
+const isletFixture = path.join(root, 'islet-fixture');
+fs.writeFileSync(isletFixture, '#!/bin/sh\nif test -e "$0.fail"; then echo "Unknown option: --scope" >&2; exit 1; fi\nprintf "%s\\n" "$@" > "$0.capture"\n', { mode: 0o755 });
+const desktopApp = path.join(root, 'Custom GitHub Desktop.app');
+const desktopFixture = path.join(desktopApp, 'Contents/Resources/app/static/github.sh');
+let browseResult;
+if (process.platform === 'darwin') {
+  fs.mkdirSync(path.dirname(desktopFixture), { recursive: true });
+  fs.writeFileSync(desktopFixture, '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.capture"\n', { mode: 0o755 });
+  const automaticApp = path.join(root, 'Applications/GitHub Desktop.app');
+  fs.mkdirSync(path.dirname(automaticApp), { recursive: true });
+  fs.cpSync(desktopApp, automaticApp, { recursive: true });
+  const showOpenDialog = dialog.showOpenDialog;
+  dialog.showOpenDialog = (parent, options) => {
+    if (options.title !== 'Choose GitHub Desktop') return showOpenDialog(parent, options);
+    assert.deepEqual(options.properties, ['openFile']);
+    return Promise.resolve(browseResult);
+  };
+}
+
 fs.writeFileSync(gh, `#!/bin/sh
 case "$1:$2" in
   --version:) echo 'gh version fixture';;
@@ -37,7 +56,7 @@ case "$1:$2" in
   *) exit 1;;
 esac
 `, { mode: 0o755 });
-fs.writeFileSync(path.join(root, '.marinashell', 'settings.json'), JSON.stringify({ plugins: { enabled: { list: { value: ['git', 'editor', 'run-configurations'] } } }, ui: { session: { restoreTabs: { value: true } } }, git: { github: { paths: { value: { __local__: gh } } } } }));
+fs.writeFileSync(path.join(root, '.marinashell', 'settings.json'), JSON.stringify({ editor: { externalEditors: { overrides: { value: { islet: isletFixture } } } }, plugins: { enabled: { list: { value: ['git', 'editor', 'run-configurations'] } } }, ui: { session: { restoreTabs: { value: true } } }, git: { github: { paths: { value: { __local__: gh } } } } }));
 const tabs = [
   { id: 'fixture', currentPath: repository, groupId: 'infrastructure' },
   { id: 'frontend', currentPath: frontend, groupId: 'gene' },
@@ -51,6 +70,148 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms)); let window;
 let sshFixture;
 const run = code => window.webContents.executeJavaScript(`(async()=>{${code}})()`, true);
 async function wait(code, label) { for (let i = 0; i < 150; i++) { if (await run(`return Boolean(${code})`)) return; await delay(100); } throw new Error('Timed out: ' + label); }
+async function verifyExternalApps() {
+  const showFileMenu = `document.querySelector('.git-files [data-file]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 250, clientY: 170 }));`;
+  const options = `[...document.querySelectorAll('.git-file-context-menu.open button')].map(button=>button.textContent)`;
+  await run(showFileMenu);
+  assert.deepEqual(await run(`return ${options}`), ['MarinaShell', 'Islet'], 'GitHub Desktop is opt-in');
+  await run(`document.querySelector('.git-file-context-menu button').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
+  assert.equal(await run(`return Boolean(document.querySelector('.git-file-context-menu.open'))`), false);
+
+  await run(`await api.openSettings();`);
+  const settingsWindow = BrowserWindow.getAllWindows().find(other => other !== window);
+  assert(settingsWindow, 'Settings window opens');
+  for (let tries = 0; tries < 100 && (settingsWindow.webContents.isLoading() || !settingsWindow.webContents.getURL()); tries++) await delay(50);
+  const settings = code => settingsWindow.webContents.executeJavaScript(`(async()=>{${code}})()`, true);
+  await settings(`document.querySelector('[href="#preferences-git"]').click();`);
+  for (let tries = 0; tries < 100 && !(await settings(`return document.querySelector('#github-desktop-status').textContent.startsWith('Detected ')`)); tries++) await delay(50);
+  assert.match(await settings(`return document.querySelector('#github-desktop-status').textContent`), /^Detected .*GitHub Desktop\.app$/);
+  assert.equal(await settings(`return document.querySelector('#git-default-target').value`), 'marinashell');
+  assert.equal(await settings(`return document.querySelector('#git-default-target [value="github-desktop"]').disabled`), true);
+
+  browseResult = { canceled: false, filePaths: [desktopApp] };
+  await settings(`document.querySelector('#github-desktop-browse').click();`);
+  for (let tries = 0; tries < 100 && !(await settings(`return document.querySelector('#github-desktop-status').textContent.startsWith('Using custom location ')`)); tries++) await delay(50);
+  assert.match(await settings(`return document.querySelector('#github-desktop-status').textContent`), /Using custom location .*Custom GitHub Desktop\.app/);
+  browseResult = { canceled: true, filePaths: [] };
+  await settings(`document.querySelector('#github-desktop-browse').click();`);
+  assert.equal(await settings(`return document.querySelector('#github-desktop-path').value`), desktopApp);
+  await settings(`document.querySelector('#github-desktop-reset').click();`);
+  assert.equal(await settings(`return document.querySelector('#github-desktop-path').value`), '');
+  await settings(`document.querySelector('#github-desktop-detect').click();`);
+  for (let tries = 0; tries < 100 && !(await settings(`return document.querySelector('#github-desktop-status').textContent.startsWith('Detected ')`)); tries++) await delay(50);
+  assert.match(await settings(`return document.querySelector('#github-desktop-status').textContent`), /^Detected /);
+
+  browseResult = { canceled: false, filePaths: [desktopApp] };
+  await settings(`
+    document.querySelector('#github-desktop-browse').click();
+    document.querySelector('#github-desktop-enabled').click();
+    const target = document.querySelector('#git-default-target');
+    target.value = 'github-desktop'; target.dispatchEvent(new Event('change'));
+  `);
+  await wait(`(await api.getSettings()).git.open.defaultTarget.value === 'github-desktop' &&
+    (await api.getSettings()).git.desktop.enabled.value && (await api.getSettings()).git.desktop.path.value === ${JSON.stringify(desktopApp)}`, 'GitHub Desktop preferences saved');
+  fs.writeFileSync(path.join(root, 'git-desktop-settings.png'), (await settingsWindow.webContents.capturePage()).toPNG());
+  settingsWindow.close();
+  window.focus();
+  await wait(`document.hasFocus()`, 'Workspace focused after closing Settings');
+
+  await run(showFileMenu);
+  assert.deepEqual(await run(`return ${options}`), ['MarinaShell', 'Islet', 'GitHub Desktop']);
+  assert.equal(await run(`
+    const option = document.querySelector('.git-file-context-menu button:last-child');
+    const rect = option.getBoundingClientRect(); return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === option;
+  `), true, 'The compact menu can be selected with a pointer');
+  fs.writeFileSync(path.join(root, 'git-open-with.png'), (await window.webContents.capturePage()).toPNG());
+  await run(`[...document.querySelectorAll('.git-file-context-menu button')].find(option=>option.textContent==='Islet').click();`);
+  await verifyLaunch(isletFixture, ['diff', '--scope', 'unstaged', '--file', path.relative(repository, file), '--', fs.realpathSync(repository)]);
+  await run(showFileMenu);
+  await run(`document.querySelector('.git-file-context-menu button:last-child').click();`);
+  await verifyLaunch(desktopFixture, ['open', fs.realpathSync(repository)]);
+
+  await run(`document.querySelector('[data-view="terminal"]').click();`);
+  await wait(`document.querySelector('[data-tab-id="fixture"] .xterm')`, 'Terminal restored before opening its menu');
+  await run(`document.querySelector('[data-tab-id="fixture"] .xterm').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:200,clientY:250}));`);
+  await wait(`document.querySelector('.terminal-context-menu.open .context-submenu-trigger:not(:disabled)')`, 'Current terminal repository resolves');
+  assert.equal(await run(`return [...document.querySelectorAll('.terminal-context-menu.open > button')].some(button=>button.textContent==='Git Diff')`), false);
+  assert(await run(`return document.querySelector('.terminal-context-menu.open').getBoundingClientRect().width <= 210`), 'The terminal menu stays compact');
+  await openTerminalChoice('MarinaShell', false);
+  assert.deepEqual(
+    await run(`return [...document.querySelectorAll('.terminal-context-menu.open .context-submenu.open button')].map(option=>option.textContent)`),
+    ['MarinaShell', 'Islet', 'GitHub Desktop']
+  );
+  assert.equal(await run(`
+    const option = document.querySelector('.terminal-context-menu .context-submenu button:last-child');
+    const rect = option.getBoundingClientRect(); return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === option;
+  `), true, 'The terminal submenu is clickable at its rendered position');
+  fs.writeFileSync(path.join(root, 'terminal-open-with.png'), (await window.webContents.capturePage()).toPNG());
+  await openTerminalChoice('MarinaShell', true);
+  await wait(`document.querySelector('.git-workspace[aria-busy="false"] .cm-editor')`, 'Explicit MarinaShell opens the diff even with an external default');
+  assert.equal(await run(`return (await api.getSettings()).git.open.defaultTarget.value`), 'github-desktop');
+
+  await run(`document.querySelector('[data-project-id="gene"]').click();`);
+  await wait(`!document.querySelector('[data-view="git"]').hidden`, 'Second project owns an available Git context');
+  await run(`document.querySelector('[data-view="git"]').click();`);
+  await verifyLaunch(desktopFixture, ['open', fs.realpathSync(frontend)]);
+  await setDefault('islet');
+  await run(`document.querySelector('[data-view="git"]').click();`);
+  await verifyLaunch(isletFixture, ['diff', '--scope', 'all', '--', fs.realpathSync(frontend)]);
+
+  fs.writeFileSync(isletFixture + '.fail', '');
+  await run(`document.querySelector('[data-view="git"]').click();`);
+  await wait(`document.querySelector('dialog[open]')?.textContent.includes('Update Islet or select a newer installation')`, 'An older Islet reports the update required for Git diffs');
+  await run(`document.querySelector('dialog[open] button').click()`);
+  fs.unlinkSync(isletFixture + '.fail');
+
+  await run(`document.querySelector('[data-view="git"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:32,clientY:160}));`);
+  assert.deepEqual(await run(`return [...document.querySelectorAll('.git-sidebar-context-menu.open button')].map(option=>option.textContent)`), ['MarinaShell', 'Islet', 'GitHub Desktop']);
+  fs.writeFileSync(path.join(root, 'git-sidebar-open-with.png'), (await window.webContents.capturePage()).toPNG());
+  await run(`document.querySelector('.git-sidebar-context-menu.open button').click()`);
+  await wait(`document.querySelector('.git-files')?.textContent.includes('frontend-only.txt')`, 'Sidebar override opens the corresponding repository');
+  await run(`
+    document.querySelector('#session-tabs [data-tab-id="outside"]').click();
+    document.querySelector('[data-view="terminal"]').click();
+    const terminal = document.querySelector('[data-tab-id="outside"] .xterm');
+    let menuOpened = false;
+    api.onSshCwd(event => {
+      if (!menuOpened && event.tabId === 'outside' && event.cwd.endsWith('/frontend')) {
+        menuOpened = true;
+        terminal.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:180,clientY:250}));
+      }
+    });
+    api.write('outside', ${JSON.stringify('cd -- ' + JSON.stringify(frontend) + '\n')});
+  `);
+  await openTerminalChoice('GitHub Desktop');
+  await verifyLaunch(desktopFixture, ['open', fs.realpathSync(frontend)]);
+  await run(`api.write('outside', ${JSON.stringify('cd -- ' + JSON.stringify(noRepository) + '\n')});`);
+  await wait(`!(await api.invoke('plugin:git:discover', { tabId: 'outside', host: '__local__', cwd: ${JSON.stringify(frontend)} })).repository`, 'Tracked shell cwd supersedes the supplied previous directory');
+
+  await run(`document.querySelector('#session-tabs [data-tab-id="frontend"]').click();`);
+  await setDefault('marinashell');
+  await run(`document.querySelector('[data-project-id="infrastructure"]').click();`);
+  await run(`document.querySelector('[data-view="git"]').click();`);
+  await wait(`document.querySelector('.git-workspace[aria-busy="false"] .cm-editor')`, 'Saved built-in default restored');
+  console.log('OPEN WITH SCREENSHOTS', root);
+}
+
+async function setDefault(app) {
+  await run(`const settings = await api.getSettings(); settings.git.open.defaultTarget.value = ${JSON.stringify(app)}; await api.updateSettings(settings);`);
+}
+
+async function verifyLaunch(executable, args) {
+  const capture = executable + '.capture';
+  for (let tries = 0; tries < 100 && !fs.existsSync(capture); tries++) await delay(50);
+  assert.deepEqual(fs.readFileSync(capture, 'utf8').trimEnd().split('\n'), args);
+  fs.unlinkSync(capture);
+}
+
+async function openTerminalChoice(title, choose = true) {
+  await wait(`document.querySelector('.terminal-context-menu.open .context-submenu-trigger:not(:disabled)')`, 'Terminal Git apps resolve');
+  await run(`document.querySelector('.terminal-context-menu.open .context-submenu-trigger').click();`);
+  if (choose) await run(`[...document.querySelectorAll('.terminal-context-menu.open .context-submenu.open button')].find(option=>option.textContent === ${JSON.stringify(title)}).click();`);
+
+}
+
 app.whenReady().then(async () => {
   for (let i = 0; i < 100; i++) { window = BrowserWindow.getAllWindows()[0]; if (window && !window.webContents.isLoading()) break; await delay(50); }
   window.setSize(1300, 900);
@@ -67,6 +228,7 @@ app.whenReady().then(async () => {
   assert(geometry.diff.height > geometry.root.height - 85, 'Diff fills the remaining workspace');
   assert(geometry.files.width >= 280, 'Wider changeset list at desktop size');
   console.log('LAYOUT', JSON.stringify(geometry));
+  if (process.platform === 'darwin') await verifyExternalApps();
   await run(`document.querySelector('.git-operations summary').click()`);
   assert.equal(await run(`return document.querySelector('.git-operations').open`), true);
   assert.equal(await run(`return document.querySelectorAll('.git-operations button').length`), 10);
@@ -184,8 +346,8 @@ app.whenReady().then(async () => {
   git('remote', 'add', 'origin', 'https://github.com/fixture/infrastructure.git');
   execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/fixture/frontend.git'], { cwd: frontend });
   await run(`document.querySelector('[data-view="terminal"]').click();
-    document.querySelector('[data-tab-id="fixture"] .xterm').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));
-    [...document.querySelectorAll('.context-menu.open button')].find(button=>button.textContent==='Git Diff').click();`);
+    document.querySelector('[data-tab-id="fixture"] .xterm').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));`);
+  await openTerminalChoice('MarinaShell');
   await wait(`document.querySelector('.git-workspace[aria-busy="false"]') && document.querySelector('.git-files')?.textContent.includes('refresh-fixture.txt')`, 'Git Diff from terminal context menu');
   await run(`const s=document.querySelector('[aria-label="Compare against branch"]');s.value='main';s.dispatchEvent(new Event('change'))`);
   await wait(`document.querySelector('.git-workspace[aria-busy="false"] .git-comparison summary')?.textContent==='Since main'`, 'Infrastructure comparison selected');

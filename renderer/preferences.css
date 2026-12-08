@@ -43,8 +43,10 @@ body .card { border: 0; padding-bottom: 12px; }
 .external-editor-setting-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:1 / -1; }
 .external-editor-setting-actions button { margin:0; }
 #external-editor-status { margin-top:10px; }
-#external-editors-settings button { border:1px solid var(--border-strong); color:var(--text); background:var(--surface-raised); padding:7px 11px; cursor:pointer; }
-#external-editors-settings button:hover { background:var(--surface-hover); }
-#external-editors-settings button:disabled { opacity:0.55; cursor:default; }
+#github-desktop-settings .external-editor-setting-actions { margin-top:10px; }
+#github-desktop-status { margin:8px 0 14px; overflow-wrap:anywhere; }
+:is(#external-editors-settings, #github-desktop-settings) button { border:1px solid var(--border-strong); color:var(--text); background:var(--surface-raised); padding:7px 11px; cursor:pointer; }
+:is(#external-editors-settings, #github-desktop-settings) button:hover { background:var(--surface-hover); }
+:is(#external-editors-settings, #github-desktop-settings) button:disabled { opacity:0.55; cursor:default; }
 #external-editor-status:empty { display:none; }
 @media (max-width:640px) { .external-editor-setting { grid-template-columns:minmax(0,1fr); } .external-editor-setting > .hint { text-align:left; } }

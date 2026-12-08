@@ -1,5 +1,6 @@
 import { fileAction, terminalFileAt } from '../services/fileActions.js';
 import { terminalMenuActions } from '../services/terminalMenu.js';
+import { appendSubmenu, positionContextMenu } from '../services/contextMenu.js';
 import { createTerminalDocking } from './terminalDocking.js';
 import { createSavedGroups } from './savedGroups.js';
 import { showError } from './dialog.js';
@@ -35,11 +36,11 @@ export function createSessionTabs(state, persistenceService, filesPanel, actions
   const FitAddonCtor = window.FitAddon && (window.FitAddon.FitAddon || window.FitAddon);
 
   const tabContextMenu = document.createElement('div');
-  tabContextMenu.className = 'context-menu';
+  tabContextMenu.className = 'context-menu session-tab-context-menu';
   document.body.appendChild(tabContextMenu);
 
   const terminalContextMenu = document.createElement('div');
-  terminalContextMenu.className = 'context-menu';
+  terminalContextMenu.className = 'context-menu terminal-context-menu';
   document.body.appendChild(terminalContextMenu);
 
   const textDialog = document.createElement('div');
@@ -179,13 +180,15 @@ export function createSessionTabs(state, persistenceService, filesPanel, actions
     return button;
   }
 
-  function positionContextMenu(menu, x, y) {
-    menu.style.left = `${Math.max(8, x)}px`;
-    menu.style.top = `${Math.max(8, y)}px`;
-    menu.classList.add('open');
-    const rect = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
-    menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  function appendTerminalMenuActions(menu, tab, hide, submenusOnly = false) {
+    for (const action of terminalMenuActions(tab)) {
+      const run = item => {
+        hide();
+        Promise.resolve().then(() => item.run(tab)).catch(showError);
+      };
+      if (action.items) appendSubmenu(menu, action.title, action.items(tab), run);
+      else if (!submenusOnly) addMenuButton(menu, action.title, () => run(action));
+    }
   }
 
   function openFileInEditor(tab, match) {
@@ -320,6 +323,7 @@ export function createSessionTabs(state, persistenceService, filesPanel, actions
     if (tab.groupId) addMenuButton(tabContextMenu, 'Open project in editor…', () => {
       hideTabContextMenu(); state.externalEditors.openGroup(tab.groupId);
     });
+    appendTerminalMenuActions(tabContextMenu, tab, hideTabContextMenu, true);
     if (tab.manualTitle) {
       addMenuButton(tabContextMenu, 'Use automatic title', () => {
         tab.manualTitle = '';
@@ -413,9 +417,7 @@ export function createSessionTabs(state, persistenceService, filesPanel, actions
     terminalContextMenu.innerHTML = '';
     const tab = state.tabs.get(tabId);
     if (!tab) return;
-    for (const action of terminalMenuActions(tab)) addMenuButton(terminalContextMenu, action.title, () => {
-      hideTerminalContextMenu(); Promise.resolve(action.run(tab)).catch(showError);
-    });
+    appendTerminalMenuActions(terminalContextMenu, tab, hideTerminalContextMenu);
 
     const file = terminalFileAt(tab, event);
     const stillCurrent = () => {

@@ -156,6 +156,29 @@
     </section>
     <section class="card" id="preferences-git">
       <h2>Git</h2>
+      <label for="git-default-target">Default Git app</label>
+      <select id="git-default-target">
+        <option value="marinashell">MarinaShell (built-in)</option>
+        <option value="islet">Islet</option>
+        <option value="github-desktop">GitHub Desktop</option>
+      </select>
+      <div class="hint">The Git icon opens this app. Right-click to choose another app for one repository.</div>
+      <div id="github-desktop-settings" hidden>
+        <div class="checkbox-row">
+          <input id="github-desktop-enabled" type="checkbox" />
+          <label for="github-desktop-enabled">Show GitHub Desktop in Open with</label>
+        </div>
+        <div class="hint">Opens local Git repositories. Select the file in GitHub Desktop to view its diff.</div>
+        <label for="github-desktop-path">GitHub Desktop location</label>
+        <input id="github-desktop-path" type="text" />
+        <div class="hint">Leave blank to use the detected installation.</div>
+        <div class="external-editor-setting-actions">
+          <button id="github-desktop-browse" type="button">Browse…</button>
+          <button id="github-desktop-detect" type="button">Detect again</button>
+          <button id="github-desktop-reset" type="button" hidden>Use detected path</button>
+        </div>
+        <p id="github-desktop-status" class="hint" role="status" aria-live="polite"></p>
+      </div>
       <label for="github-cli-paths">GitHub CLI paths by host (JSON)</label>
       <textarea id="github-cli-paths" placeholder='{"__local__":"/path/to/gh","my-server":"/usr/bin/gh"}'></textarea>
       <div class="hint">Optional executable overrides. Hosts omitted here use gh from PATH.</div>

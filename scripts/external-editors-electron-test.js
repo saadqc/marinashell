@@ -21,6 +21,7 @@ let state = {
 let settings = structuredClone(DEFAULT_SETTINGS); settings.ui.session.restoreTabs.value = true;
 settings.editor.externalEditors.defaultEditorId.value = 'sublime';
 let mainWindow, settingsWindow, missing = false, settingsRequests = 0, connections = 0, detectionRefreshes = 0, detectionFails = false;
+let tabWriteBarrier;
 const alternateIslet = '/fixture/alternate-islet';
 const fixtureExecutable = '/fixture/editor-cli';
 const launches = [], errors = [];
@@ -33,7 +34,11 @@ const discovery = {
   resolve: async (editor, location) => location === fixtureExecutable && !(missing && editor.id === 'islet') ? { executable: location } : null
 };
 const routes = {
-  'app:get-state': () => state, 'app:update-state': patch => (state = { ...state, ...patch }),
+  'app:get-state': () => state,
+  'app:update-state': async patch => {
+    if (Array.isArray(patch.tabs) && tabWriteBarrier) await tabWriteBarrier;
+    return (state = { ...state, ...patch });
+  },
   'settings:get': () => settings, 'settings:update': value => (settings = value), 'settings:open': () => { settingsRequests++; },
   'ssh:hosts': () => [], 'ssh:connect': () => { connections++; return { ok: true }; }, 'ssh:disconnect': () => ({ ok: true }),
   'sftp:list': () => [], 'local:list': () => [], 'clipboard:read': () => '',
@@ -143,6 +148,39 @@ app.whenReady().then(async () => {
   const terminalWorkspace = JSON.parse(fs.readFileSync(launches[5].args[3]));
   assert.deepEqual(terminalWorkspace.roots.map(root => ({ hostId: root.hostId, path: root.path })), [{ hostId: 'ssh:fixture-host', path: '/srv/current-folder' }]);
   await run(`const tab=editorFixture.state.tabs.get('tab-Active');tab.host='__local__';tab.currentPath=${JSON.stringify(folders[0].currentPath)};`);
+
+  // Fresh terminals still have a live working directory with Restore tabs off.
+  settings.ui.session.restoreTabs.value = false;
+  const scratch = await run(`editorFixture.state.appSettings.ui.session.restoreTabs.value=false;return editorFixture.sessions.createNewTab({host:'__local__',groupId:'',path:${JSON.stringify(folders[0].currentPath)},connect:true}).id;`);
+  for (let i = 0; i < 100 && state.tabs.length; i++) await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(state.tabs.length, 0);
+  let releaseTabWrite;
+  tabWriteBarrier = new Promise(resolve => { releaseTabWrite = resolve; });
+  mainWindow.webContents.send('ssh:cwd', { tabId: scratch, cwd: folders[2].currentPath });
+  await run(`await waitFor(()=>editorFixture.state.tabs.get(${JSON.stringify(scratch)}).currentPath===${JSON.stringify(folders[2].currentPath)});await Promise.race([editorFixture.state.externalEditors.openTerminal(${JSON.stringify(scratch)}),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Editor launch waited for tab persistence')),4500))]);`);
+  assert.equal(launches.length, 7);
+  assert.equal(JSON.parse(fs.readFileSync(launches[6].args[3])).roots[0].path, folders[2].currentPath);
+  assert.equal(state.tabs.length, 0, 'Opening an editor must not enable restoration or await a pending state write');
+  releaseTabWrite(); tabWriteBarrier = undefined;
+
+  // Opening a non-active terminal uses that terminal's current folder after navigating.
+  mainWindow.webContents.send('ssh:cwd', { tabId: 'tab-Other', cwd: folders[1].currentPath });
+  await run(`await waitFor(()=>editorFixture.state.tabs.get('tab-Other').currentPath===${JSON.stringify(folders[1].currentPath)});return editorFixture.state.externalEditors.openTerminal('tab-Other');`);
+  assert.equal(launches.length, 8);
+  assert.equal(JSON.parse(fs.readFileSync(launches[7].args[3])).roots[0].path, folders[1].currentPath);
+  assert.equal(await run(`return editorFixture.state.activeTabId;`), scratch);
+
+  // An unsaved group uses its live definitions and still opens its configured roots.
+  await run(`const {state}=editorFixture;state.appState.tabGroups.push({id:'unsaved',name:'Unsaved',layout:'1x1'});state.tabs.get(${JSON.stringify(scratch)}).groupId='unsaved';await state.externalEditors.openGroup('unsaved');await waitFor(()=>document.querySelector('.external-editor-option[data-editor-id="islet"]'));document.querySelector('.external-editor-option[data-editor-id="islet"]').click();await waitFor(()=>!document.querySelector('.external-editor-picker'));`);
+  assert.equal(launches.length, 9);
+  assert.equal(JSON.parse(fs.readFileSync(launches[8].args[3])).roots[0].path, folders[0].currentPath);
+  assert.equal(state.tabs.length, 0);
+
+  settings.editor.externalEditors.defaultEditorId.value = '';
+  await run(`await editorFixture.state.externalEditors.openTerminal(${JSON.stringify(scratch)});await waitFor(()=>document.querySelector('.external-editor-option[data-editor-id="islet"]'));document.querySelector('.external-editor-option[data-editor-id="islet"]').click();await waitFor(()=>!document.querySelector('.external-editor-picker'));`);
+  assert.equal(launches.length, 10);
+  assert.equal(JSON.parse(fs.readFileSync(launches[9].args[3])).roots[0].path, folders[2].currentPath);
+  settings.ui.session.restoreTabs.value = true;
   settings.editor.externalEditors.defaultEditorId.value = 'sublime';
 
   settingsWindow = create();
